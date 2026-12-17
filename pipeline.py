@@ -5,11 +5,14 @@ import re
 import requests
 import edge_tts
 
-SUBREDDIT = "tifu"
+SUBREDDIT = os.getenv("REDDIT_SUBREDDIT", "tifu")
 SEEN_FILE = "seen_ids.json"
-VOICE = "en-US-ChristopherNeural"
+VOICE = os.getenv("TTS_VOICE", "en-US-ChristopherNeural")
 HEADERS = {
-    "User-Agent": "python:cozy-shorts-pipeline:v0.1 (by /u/your_reddit_username)"
+    "User-Agent": os.getenv(
+        "REDDIT_USER_AGENT",
+        "python:cozy-shorts-pipeline:v0.1 (by /u/your_reddit_username)",
+    )
 }
 
 
