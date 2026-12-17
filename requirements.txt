@@ -1,1 +1,2 @@
-Something something requirements
+requests
+edge-tts
