@@ -2,8 +2,8 @@ name: Unsupervised Shorts Pipeline
 
 on:
   schedule:
-    - cron: "0 */6 * * *" # Runs every 6 hours (UTC)
-  workflow_dispatch: # Lets you trigger a test run manually anytime
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,40 +21,55 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install system media tools
+      - name: Install system media tools and yt-dlp
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get install -y ffmpeg fonts-dejavu-core python3-pip
+          pip install --break-system-packages -U yt-dlp
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
       - name: Download parkour base footage
-        env:
-          PARKOUR_VIDEO_URL: ${{ secrets.PARKOUR_VIDEO_URL }}
-        run: curl -fsSL "$PARKOUR_VIDEO_URL" -o parkour_base.mp4
+        run: |
+          yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" \
+            --merge-output-format mp4 \
+            -o "parkour_source.mp4" \
+            "https://youtu.be/u7kdVe8q5zs"
 
       - name: Fetch story and generate TTS + subtitles
         run: python pipeline.py
 
-      - name: Render vertical Short with ffmpeg
+      - name: Cut random slice, frame 9:16, and burn subtitles
         run: |
-          if [ -f voiceover.mp3 ] && [ -f captions.srt ]; then
-            DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 voiceover.mp3)
+          if [ -f voiceover.mp3 ] && [ -f captions.srt ] && [ -f parkour_source.mp4 ]; then
+            VOICE_LEN=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 voiceover.mp3)
+            VIDEO_LEN=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 parkour_source.mp4)
+            MAX_START=$(python3 -c "import math; print(max(0, int(math.floor(float('$VIDEO_LEN') - float('$VOICE_LEN') - 1))))")
+            START_SEC=$(python3 -c "import random; print(random.randint(0, int('$MAX_START')))")
+            echo "Selected START_SEC=${START_SEC}s for VOICE_LEN=${VOICE_LEN}s (VIDEO_LEN=${VIDEO_LEN}s)"
+
             ffmpeg -y \
-              -stream_loop -1 -i parkour_base.mp4 \
+              -ss "$START_SEC" -i parkour_source.mp4 \
               -i voiceover.mp3 \
-              -t "$DURATION" \
-              -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,subtitles=captions.srt:force_style='FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3,Alignment=2,MarginV=140'" \
+              -t "$VOICE_LEN" \
+              -map 0:v:0 -map 1:a:0 \
+              -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=yuv420p,subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=1,Alignment=2,MarginV=160'" \
               -c:v libx264 -preset veryfast -crf 23 \
               -c:a aac -b:a 192k \
-              -shortest \
+              -movflags +faststart \
               output_short.mp4
           else
-            echo "Skipping video render because no new story was queued."
+            echo "Skipping render because required input files are missing."
           fi
 
-      # Add your YouTube Data API v3 upload step here using secrets before cleaning up temp files
+      - name: Upload rendered Short artifact for inspection
+        if: hashFiles('output_short.mp4') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: minecraft-parkour-short
+          path: output_short.mp4
+          retention-days: 3
 
       - name: Commit updated seen_ids.json
         run: |
