@@ -9,7 +9,6 @@ SUBREDDIT = "tifu"
 SEEN_FILE = "seen_ids.json"
 VOICE = "en-US-ChristopherNeural"
 HEADERS = {
-    # Use a descriptive custom User-Agent rather than a generic browser string
     "User-Agent": "python:cozy-shorts-pipeline:v0.1 (by /u/your_reddit_username)"
 }
 
@@ -49,7 +48,6 @@ def fetch_next_story(seen_ids: list[str]) -> dict | None:
         if len(selftext) < 120:
             continue
 
-        # Trim to roughly ~650 chars so the Short stays brisk and punchy
         script = f"{title}. {selftext[:650]}"
         return {"id": post_id, "title": title, "script": script}
 
